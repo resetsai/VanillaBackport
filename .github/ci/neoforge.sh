@@ -4,8 +4,8 @@ set -euo pipefail
 
 src="$GITHUB_WORKSPACE"
 mkdir -p "$src/dist" "$src/libs"
-platform_sha=aad0b6ca607e08c91965f76d8583e64dbbb69944
-git clone --branch 1.21.1 --no-tags --depth=1 https://github.com/resetsai/Platform.git "$RUNNER_TEMP/platform"
+platform_sha=61d9016b67bc4f920e55faf459d550aba3420357
+git clone --branch build/neoforge-1.21.1 --no-tags --depth=1 https://github.com/resetsai/Platform.git "$RUNNER_TEMP/platform"
 platform="$RUNNER_TEMP/platform"
 test "$(git -C "$platform" rev-parse HEAD)" = "$platform_sha" || {
   git -C "$platform" fetch --depth=1 origin "$platform_sha"
