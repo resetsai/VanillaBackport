@@ -39,6 +39,8 @@ replace('common/build.gradle', 'modImplementation "flatDir:Platform-common-1.21.
 replace('neoforge/build.gradle', 'modImplementation "flatDir:Platform-neoforge-1.21.1:$rootProject.platform_indev_version"', "modImplementation files(rootProject.file('libs/platform-neoforge.jar'))")
 PY
 
+# Report any source API drift in the publicly available Platform revision.
+comm -23 <(git grep -hE '^import com[.]blackgear[.]platform[.]' -- common/src/main/java neoforge/src/main/java | sed -E 's#^import (.*);#\\1#;s#\\.#/#g' | sort -u) <(cd "$platform" && git ls-files '*/src/main/java/*.java' | sed -E 's|^.+/java/||;s|[.]java$||' | sort -u) || true
 gradle_args=(--console=plain --no-daemon --no-parallel --max-workers=3 "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8")
 echo "::group::Build Platform $platform_sha"
 (
@@ -48,12 +50,12 @@ echo "::group::Build Platform $platform_sha"
 )
 echo "::endgroup::"
 cp "$platform"/common/build/devlibs/Platform-common-*-dev.jar libs/platform-named.jar
-cp "$platform"/neoforge/build/libs/Platform-neoforge-*.jar libs/platform-neoforge.jar
-cp "$platform"/neoforge/build/libs/Platform-neoforge-*.jar dist/
+cp "$platform"/neoforge/build/libs/Platform-neoforge-1.21.1-1.4.0.2640.1.jar libs/platform-neoforge.jar
+cp "$platform"/neoforge/build/libs/Platform-neoforge-1.21.1-1.4.0.2640.1.jar dist/
 echo "::group::Build VanillaBackport"
 bash gradlew "${gradle_args[@]}" :neoforge:build
 echo "::endgroup::"
-cp neoforge/build/libs/VanillaBackport-neoforge-*.jar dist/
+cp neoforge/build/libs/VanillaBackport-neoforge-1.21.1-1.2.2.jar dist/
 python3 - <<'PY'
 import tomllib, zipfile, json
 from pathlib import Path
