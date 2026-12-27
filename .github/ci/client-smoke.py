@@ -34,6 +34,17 @@ for attempt in range(3):
 def xdo(*args):
     return subprocess.check_output(["xdotool", *args], text=True, timeout=8).strip()
 
+def screen(window):
+    import io
+    from PIL import Image, ImageOps
+    raw = subprocess.check_output(["import", "-window", window, "png:-"], timeout=12)
+    im = Image.open(io.BytesIO(raw)).convert("RGB")
+    pixels = ImageOps.grayscale(im).point(lambda n: 0 if n > 207 else 255, mode='1')
+    stream = io.BytesIO()
+    pixels.resize((im.width*2, im.height*2), Image.Resampling.NEAREST).save(stream, "PNG")
+    out = subprocess.run(["tesseract", "stdin", "stdout", "--psm", "11"], capture_output=True, input=stream.getvalue(), timeout=12)
+    print("Screen:", out.stdout.decode(errors="replace")[:600].replace("\n", " "), flush=True)
+
 def play_demo():
     windows = xdo("search", "--onlyvisible", "--name", "Minecraft").splitlines()
     for window in windows:
@@ -44,10 +55,13 @@ def play_demo():
             continue
         print("Demo client ready", width, height, xdo("getwindowname", window), flush=True)
         xdo("windowfocus", window)
+        screen(window)
         xdo("mousemove", "--window", window, str(width // 2), str(height // 4 + 116))
         time.sleep(0.5)
-        xdo("click", "1")
-        return
+        xdo("mousedown", "1")
+        time.sleep(0.35)
+        xdo("mouseup", "1")
+        return window
     raise RuntimeError("Demo client window not found")
 
 def test(extra):
@@ -78,8 +92,10 @@ def test(extra):
     start = time.monotonic()
     shown = clicked = None
     joined = False
+    attempted_key = False
+    retried = False
     try:
-        while time.monotonic() - start < 300:
+        while time.monotonic() - start < 175:
             text = log.read_text(errors="replace")
             if client.poll() is not None:
                 raise RuntimeError(f"Client exited with {client.returncode}")
@@ -90,8 +106,21 @@ def test(extra):
             if shown is None and ("textures/atlas/gui.png-atlas" in text or "textures/atlas/blocks.png-atlas" in text):
                 shown = time.monotonic()
             if shown and not clicked and time.monotonic() - shown > 16:
-                play_demo()
+                window = play_demo()
                 clicked = time.monotonic()
+            if clicked and "Starting integrated minecraft server" not in text and "Preparing spawn area" not in text:
+                if not attempted_key and time.monotonic() - clicked > 15:
+                    screen(window)
+                    xdo("key", "Tab")
+                    time.sleep(0.5)
+                    xdo("key", "Return")
+                    attempted_key = True
+                if not retried and time.monotonic() - clicked > 35:
+                    window = play_demo()
+                    retried = True
+                if time.monotonic() - clicked > 65:
+                    screen(window)
+                    break
             if "Crash report saved" in text or "Failed to complete lifecycle event" in text:
                 break
             time.sleep(2)
@@ -119,9 +148,18 @@ def test(extra):
             print(file.read_text(errors="replace")[:4500])
         print("::endgroup::", flush=True)
 
-test([])
+errors = []
+try:
+    test([])
+except Exception as exc:
+    errors.append(exc)
 optional = list(Path("optional").glob("TerraBlender-neoforge-*.jar"))
 if optional:
     assert len(optional)==1
     assert hashlib.sha256(optional[0].read_bytes()).hexdigest() == "0404455c726e854d87fa8df196b8de73ef71836dd8feb11c40a71f31da878724"
-    test(optional)
+    try:
+        test(optional)
+    except Exception as exc:
+        errors.append(exc)
+if errors:
+    raise ExceptionGroup("NeoForge runtime test failures", errors)
