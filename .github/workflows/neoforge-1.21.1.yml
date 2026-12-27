@@ -4,6 +4,7 @@ on:
     branches: [build/neoforge-1.21.1]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: neoforge-1.21.1
   cancel-in-progress: true
@@ -31,3 +32,26 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
+      - name: Fetch the independently built optional mod
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh api /repos/resetsai/TerraBlender/actions/artifacts/17984235638/zip > "$RUNNER_TEMP/optional.zip"; then
+            echo "3a1e8eb0c72f2511a6b6fcf4ad9acbe6660ae409aa2be329194eddca5466cbae  $RUNNER_TEMP/optional.zip" | sha256sum -c
+            unzip -q "$RUNNER_TEMP/optional.zip" '*.jar' -d optional
+          else
+            echo "::warning::Optional test artifact unavailable. Running the mandatory pair."
+          fi
+      - name: Test release JARs with NeoForge 21.1.269
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          ALSOFT_DRIVERS: "null"
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update -o Acquire::Retries=3
+          sudo apt-get -qq install -y --no-install-recommends xvfb xauth xdotool libgl1-mesa-dri
+          python3 -m venv "$RUNNER_TEMP/launch"
+          source "$RUNNER_TEMP/launch/bin/activate"
+          pip -q install 'minecraft-launcher-lib==8.0'
+          xvfb-run -a -s '-screen 0 1280x800x24 +extension GLX' python -u .github/ci/client-smoke.py
