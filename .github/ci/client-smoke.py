@@ -56,17 +56,21 @@ def play_demo():
         print("Demo client ready", width, height, xdo("getwindowname", window), flush=True)
         xdo("windowfocus", window)
         screen(window)
-        xdo("mousemove", "--window", window, str(width // 2), str(height // 4 + 116))
+        # Select the first enabled control. The previous run has its own saves.
+        xdo("mousemove", "--window", window, "8", "8")
+        time.sleep(0.3)
+        xdo("key", "Tab")
         time.sleep(0.5)
-        xdo("mousedown", "1")
-        time.sleep(0.35)
-        xdo("mouseup", "1")
+        xdo("key", "Return")
         return window
     raise RuntimeError("Demo client window not found")
 
 def test(extra):
     label = "with-TerraBlender" if extra else "required-only"
     print("::group::Smoke test", label, flush=True)
+    saves = home / "saves"
+    if saves.exists():
+        saves.rename(home / ("previous-saves-" + label))
     mods = home / "mods"
     mods.mkdir(exist_ok=True)
     for jar in [*Path("dist").glob("*.jar"), *extra]:
@@ -92,14 +96,12 @@ def test(extra):
     start = time.monotonic()
     shown = clicked = None
     joined = False
-    attempted_key = False
-    retried = False
     try:
         while time.monotonic() - start < 175:
             text = log.read_text(errors="replace")
             if client.poll() is not None:
                 raise RuntimeError(f"Client exited with {client.returncode}")
-            if "joined the game" in text or "logged in with entity id" in text:
+            if "SmokeTest joined the game" in text:
                 time.sleep(7)
                 joined = True
                 break
@@ -108,28 +110,21 @@ def test(extra):
             if shown and not clicked and time.monotonic() - shown > 16:
                 window = play_demo()
                 clicked = time.monotonic()
-            if clicked and "Starting integrated minecraft server" not in text and "Preparing spawn area" not in text:
-                if not attempted_key and time.monotonic() - clicked > 15:
-                    screen(window)
-                    xdo("key", "Tab")
-                    time.sleep(0.5)
-                    xdo("key", "Return")
-                    attempted_key = True
-                if not retried and time.monotonic() - clicked > 35:
-                    window = play_demo()
-                    retried = True
-                if time.monotonic() - clicked > 65:
-                    screen(window)
-                    break
+            if clicked and time.monotonic() - clicked > 65 and "Starting integrated minecraft server" not in text:
+                screen(window)
+                break
             if "Crash report saved" in text or "Failed to complete lifecycle event" in text:
                 break
             time.sleep(2)
         text = log.read_text(errors="replace")
         if not joined or client.poll() is not None:
             raise RuntimeError("Client failed to enter the test world")
-        assert "vanillabackport" in text.lower() and "platform" in text.lower()
+        assert "mod/vanillabackport" in text.lower() and "mod/platform" in text.lower()
+        assert "Starting integrated minecraft server version 1.21.1" in text
         if extra:
-            assert "terrablender" in text.lower()
+            assert "mod/terrablender" in text.lower()
+        else:
+            assert "mod/terrablender" not in text.lower()
         print("PASS", label, "entered the demo world", flush=True)
     finally:
         if client.poll() is None:
