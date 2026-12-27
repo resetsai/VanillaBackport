@@ -39,8 +39,17 @@ replace('common/build.gradle', 'modImplementation "flatDir:Platform-common-1.21.
 replace('neoforge/build.gradle', 'modImplementation "flatDir:Platform-neoforge-1.21.1:$rootProject.platform_indev_version"', "modImplementation files(rootProject.file('libs/platform-neoforge.jar'))")
 PY
 
-# Report any source API drift in the publicly available Platform revision.
-comm -23 <(git grep -hE '^import com[.]blackgear[.]platform[.]' -- common/src/main/java neoforge/src/main/java | sed -E 's#^import (.*);#\\1#;s#\\.#/#g' | sort -u) <(cd "$platform" && git ls-files '*/src/main/java/*.java' | sed -E 's|^.+/java/||;s|[.]java$||' | sort -u) || true
+# Platform's public 1.21.1 tree predates the move of this class in VB 1.2.2.
+# Use the last upstream implementation before the move, changing only the package.
+old=898c627bd39952de72f1834714323c878f2052ee
+model_path=common/src/main/java/com/blackgear/vanillabackport/client/level/renderer/item/ModelBoundingBoxManager.java
+model_dir="$platform/common/src/main/java/com/blackgear/platform/client/v2/render"
+curl -fsSL --retry 4 "https://raw.githubusercontent.com/resetsai/VanillaBackport/$old/$model_path" -o "$RUNNER_TEMP/model.java"
+test "$(git hash-object "$RUNNER_TEMP/model.java")" = f39868f64e9d68fa9a9c953dc15cee248a8d73f8
+mkdir -p "$model_dir"
+sed 's/^package com.blackgear.vanillabackport.client.level.renderer.item;/package com.blackgear.platform.client.v2.render;/' "$RUNNER_TEMP/model.java" > "$model_dir/ModelBoundingBoxManager.java"
+sed -i 's/^mod_version = 1.4.0.2640.1$/mod_version = 1.4.0.2640.1-vb.1/' "$platform/gradle.properties"
+
 gradle_args=(--console=plain --no-daemon --no-parallel --max-workers=3 "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8")
 echo "::group::Build Platform $platform_sha"
 (
@@ -50,8 +59,8 @@ echo "::group::Build Platform $platform_sha"
 )
 echo "::endgroup::"
 cp "$platform"/common/build/devlibs/Platform-common-*-dev.jar libs/platform-named.jar
-cp "$platform"/neoforge/build/libs/Platform-neoforge-1.21.1-1.4.0.2640.1.jar libs/platform-neoforge.jar
-cp "$platform"/neoforge/build/libs/Platform-neoforge-1.21.1-1.4.0.2640.1.jar dist/
+cp "$platform"/neoforge/build/libs/Platform-neoforge-1.21.1-1.4.0.2640.1-vb.1.jar libs/platform-neoforge.jar
+cp "$platform"/neoforge/build/libs/Platform-neoforge-1.21.1-1.4.0.2640.1-vb.1.jar dist/
 echo "::group::Build VanillaBackport"
 bash gradlew "${gradle_args[@]}" :neoforge:build
 echo "::endgroup::"
@@ -66,10 +75,12 @@ for path in sorted(Path('dist').glob('*.jar')):
         meta=tomllib.loads(jar.read('META-INF/neoforge.mods.toml').decode())
         mod,=meta['mods']
         expected.remove(mod['modId'])
-        assert mod['version'] in ('1.2.2','1.4.0.2640.1')
+        assert mod['version'] in ('1.2.2','1.4.0.2640.1-vb.1')
         for mixin in meta['mixins']:
             json.loads(jar.read(mixin['config']))
         print(path,mod['modId'],mod['version'],len(jar.namelist()))
+        if mod['modId']=='platform':
+            assert 'com/blackgear/platform/client/v2/render/ModelBoundingBoxManager.class' in jar.namelist()
 assert not expected
 PY
 (cd dist && sha256sum -- *.jar | tee SHA256SUMS && zip -0 -q "$RUNNER_TEMP/runtime.zip" *.jar SHA256SUMS)
