@@ -1,0 +1,33 @@
+name: Build NeoForge 1.21.1
+on:
+  push:
+    branches: [build/neoforge-1.21.1]
+permissions:
+  contents: read
+concurrency:
+  group: neoforge-1.21.1
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: false
+      - name: Build and verify NeoForge JARs
+        run: bash .github/ci/neoforge.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: neoforge-1.21.1
+          path: runtime.cms
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
